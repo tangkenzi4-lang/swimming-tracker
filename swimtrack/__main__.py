@@ -44,9 +44,32 @@ def cmd_render(a, kp: Keypoints | None = None) -> None:
     print(f"Saved video to {out}")
 
 
+def cmd_quality(a) -> None:
+    from .quality import format_table, quality
+    rows = [(Path(f).name.removesuffix(".keypoints.npz"), quality(Keypoints.load(f), a.min_vis))
+            for f in a.keypoints_files]
+    print(format_table(rows))
+
+
+def cmd_sheet(a) -> None:
+    from .sheet import contact_sheet
+    kp_path = a.keypoints or _default(a.video, "keypoints.npz")
+    out = a.output or _default(a.video, "sheet.jpg")
+    idxs = contact_sheet(Keypoints.load(kp_path), a.video, out, n=a.n)
+    print(f"Saved contact sheet ({len(idxs)} frames) to {out}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="swimtrack")
     sub = p.add_subparsers(dest="cmd", required=True)
+    sh = sub.add_parser("sheet", help="grid of annotated frames for hand-checking")
+    sh.add_argument("video")
+    sh.add_argument("--keypoints")
+    sh.add_argument("--output")
+    sh.add_argument("-n", type=int, default=20)
+    q = sub.add_parser("quality", help="pose quality table for one or more keypoints files")
+    q.add_argument("keypoints_files", nargs="+")
+    q.add_argument("--min-vis", type=float, default=0.5)
     for name in ("extract", "render", "run"):
         s = sub.add_parser(name)
         s.add_argument("video")
@@ -61,7 +84,11 @@ def main() -> None:
             s.add_argument("--min-vis", type=float, default=0.5, help="min landmark visibility for metrics")
     a = p.parse_args()
 
-    if a.cmd == "extract":
+    if a.cmd == "quality":
+        cmd_quality(a)
+    elif a.cmd == "sheet":
+        cmd_sheet(a)
+    elif a.cmd == "extract":
         cmd_extract(a)
     elif a.cmd == "render":
         cmd_render(a)
