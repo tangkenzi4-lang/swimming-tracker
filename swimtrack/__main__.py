@@ -55,6 +55,16 @@ def cmd_quality(a) -> None:
     print(format_table(rows))
 
 
+def cmd_clean(a) -> None:
+    from .clean import clean
+    kp, r = clean(Keypoints.load(a.keypoints))
+    out = a.output or a.keypoints.replace(".keypoints.npz", ".clean.keypoints.npz")
+    kp.save(out)
+    print(f"frames kept {r['frames_after']}/{r['frames_before']} (torso check dropped {r['torso_frames']}), "
+          f"joints flagged: limb length {r['limb_joints']}, jumps {r['jump_joints']}")
+    print(f"Saved {out}")
+
+
 def cmd_sheet(a) -> None:
     from .sheet import contact_sheet
     kp_path = a.keypoints or _default(a.video, "keypoints.npz")
@@ -66,6 +76,9 @@ def cmd_sheet(a) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(prog="swimtrack")
     sub = p.add_subparsers(dest="cmd", required=True)
+    cl = sub.add_parser("clean", help="drop physically impossible frames/joints from a keypoints file")
+    cl.add_argument("keypoints")
+    cl.add_argument("--output", help="default: <name>.clean.keypoints.npz")
     sh = sub.add_parser("sheet", help="grid of annotated frames for hand-checking")
     sh.add_argument("video")
     sh.add_argument("--keypoints")
@@ -95,6 +108,8 @@ def main() -> None:
 
     if a.cmd == "quality":
         cmd_quality(a)
+    elif a.cmd == "clean":
+        cmd_clean(a)
     elif a.cmd == "sheet":
         cmd_sheet(a)
     elif a.cmd == "extract":

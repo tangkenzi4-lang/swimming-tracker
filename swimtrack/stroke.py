@@ -13,6 +13,10 @@ Cycles (both arms) per minute = strokes / 2.
 Glide (streamline after a push-off or turn, both arms forward and together) is
 detected and excluded, because there is no stroking to measure there.
 
+For the stroke *rate*, use `cycle_rate`, not the event count: on SWIM-360 the
+events give the rate within 6% on 1 of 9 swims, cycle_rate on all 7 it reports
+(docs/m2_stroke_rate.md). Events are kept for timing cues (M3/M4).
+
 Caveat: if the far arm is hidden for a whole pass, only every other stroke is
 seen and the rate comes out halved. Check by eye (see `swimtrack strokes --sheet`).
 """
@@ -33,6 +37,8 @@ class Segment:
     direction: int                  # +1 swimming toward +x, -1 toward -x
     glide: np.ndarray               # bool per frame in segment
     strokes: list[int] = field(default_factory=list)  # absolute frame indices
+    signal: np.ndarray | None = None  # (n, 2) wrist forwardness, NaN where untrusted/non-horizontal
+    vis: np.ndarray | None = None     # (n, 2) wrist visibility
 
     @property
     def intervals(self) -> np.ndarray:
@@ -86,8 +92,13 @@ def _median_smooth(x: np.ndarray, k: int = 5) -> np.ndarray:
     return out
 
 
-def forwardness(kp: Keypoints, s: int, e: int, min_vis: float, direction: int) -> np.ndarray:
-    """(n, 2) forwardness of both wrists over frames s..e, NaN where not trusted."""
+def forwardness(kp: Keypoints, s: int, e: int, min_vis: float, direction: int,
+                smooth_k: int = 5, max_gap: int = 5) -> np.ndarray:
+    """(n, 2) forwardness of both wrists over frames s..e, NaN where not trusted.
+
+    smooth_k / max_gap are in frames (median window, longest gap interpolated);
+    the defaults suit continuous video. Use smaller values for sparsely sampled frames.
+    """
     lm = kp.landmarks[s:e + 1].astype(float)
     sh = lm[:, [L_SH, R_SH], :2].mean(axis=1)
     hip = lm[:, [L_HIP, R_HIP], :2].mean(axis=1)
@@ -96,13 +107,14 @@ def forwardness(kp: Keypoints, s: int, e: int, min_vis: float, direction: int) -
     for j, w in enumerate((L_WR, R_WR)):
         f = (lm[:, w, 0] - sh[:, 0]) * direction / torso
         f[lm[:, w, 3] < min_vis] = np.nan
-        out[:, j] = _median_smooth(_fill_gaps(f, 5))
+        out[:, j] = _median_smooth(_fill_gaps(f, max_gap), smooth_k)
     return out
 
 
 def detect(kp: Keypoints, min_vis: float = 0.5, pull_threshold: float = 0.0,
            refractory_s: float = 0.5, glide_fwd: float = 0.6, glide_sep: float = 0.35,
-           glide_min_s: float = 0.5, max_body_angle: float = 35.0) -> list[Segment]:
+           glide_min_s: float = 0.5, max_body_angle: float = 35.0,
+           smooth_k: int = 5, max_gap: int = 5) -> list[Segment]:
     """Find tracked segments, glides and stroke events.
 
     refractory_s: minimum time between strokes. 0.5 s allows up to 120 strokes/min
@@ -119,7 +131,7 @@ def detect(kp: Keypoints, min_vis: float = 0.5, pull_threshold: float = 0.0,
         horizontal = np.degrees(np.arctan2(np.abs(dy), np.abs(dx))) <= max_body_angle
         hip_x = hip[:, 0]
         direction = 1 if np.nanmedian(lm[:, NOSE, 0] - hip_x) >= 0 else -1
-        f = forwardness(kp, s, e, min_vis, direction)
+        f = forwardness(kp, s, e, min_vis, direction, smooth_k, max_gap)
         f[~horizontal] = np.nan
 
         # glide: every visible hand forward (and close together if both seen), sustained.
@@ -145,7 +157,7 @@ def detect(kp: Keypoints, min_vis: float = 0.5, pull_threshold: float = 0.0,
 
         back = np.nanmin(np.where(np.isnan(f), np.inf, f), axis=1)
         back[np.isinf(back)] = np.nan
-        seg = Segment(s, e, direction, glide)
+        seg = Segment(s, e, direction, glide, signal=f, vis=lm[:, [L_WR, R_WR], 3])
         refractory = int(refractory_s * kp.fps)
         last = -10 ** 9
         for k in range(1, len(back)):
@@ -157,6 +169,75 @@ def detect(kp: Keypoints, min_vis: float = 0.5, pull_threshold: float = 0.0,
                 last = k
         segments.append(seg)
     return segments
+
+
+def cycle_rate(segments: list[Segment], fps: float, min_cycle_s: float = 0.8,
+               max_cycle_s: float = 4.0, peak_ratio: float = 0.6, min_overlap: int = 20,
+               skip_glide: bool = False, min_conf: float = 0.25):
+    """Stroke rate from the rhythm of the near-side arm, not from individual events.
+
+    Per frame we follow the more visible wrist: in a side view that's the arm on
+    the camera side, so it is one physical arm for the whole pass even when
+    MediaPipe's left/right labels flip. Its forwardness repeats once per arm
+    cycle. The autocorrelation, pooled over all segments (glides and gaps
+    excluded), peaks at that cycle; strokes/min = 2 arms x 60 / cycle.
+
+    Why not the left/right wrists as labeled: when the labels follow the near
+    arm instead of a fixed arm, a "wrist" repeats twice per cycle, and the rate
+    can come out doubled. Why not count events: on MediaPipe keypoints pulls get
+    missed and doubled (SWIM-360: see docs/m2_stroke_rate.md).
+
+    Peaks at 2x the cycle can be about as strong as the cycle itself, so we take
+    the shortest-lag peak reaching `peak_ratio` of the strongest. Cycle limits
+    0.8-4 s cover 30-150 strokes/min.
+
+    skip_glide is off: on MediaPipe keypoints a missed pull (both hands appear
+    forward) looks like a glide, and masking those frames cut up the rhythm
+    (SWIM-360: 5/9 swims within 6% with masking, 8/9 without). A real glide is
+    a flat stretch, which weakens the peak but doesn't move it.
+
+    Returns (strokes/min, confidence = autocorrelation at the chosen peak). The
+    rate is None when confidence < min_conf. 0.25 is provisional: it was set on
+    the same data it's judged on (SWIM-360 swims 0.19-0.61, v1 0.14-0.16, where
+    there isn't enough continuous swimming and the estimate was 2x off).
+    """
+    lo, hi = max(2, int(min_cycle_s * fps)), int(np.ceil(max_cycle_s * fps))
+    num, cnt, var_n, var = np.zeros(hi + 2), np.zeros(hi + 2), 0, 0.0
+    for seg in segments:
+        if seg.signal is None or seg.vis is None:
+            continue
+        near = np.argmax(seg.vis, axis=1)
+        x = seg.signal[np.arange(len(near)), near].copy()
+        if skip_glide:
+            x[seg.glide] = np.nan
+        ok = ~np.isnan(x)
+        if ok.sum() < min_overlap:
+            continue
+        x = np.where(ok, x - np.nanmean(x), 0.0)
+        var += float((x * x).sum())
+        var_n += int(ok.sum())
+        for k in range(1, min(hi + 2, len(x))):
+            num[k] += float((x[:-k] * x[k:]).sum())
+            cnt[k] += int((ok[:-k] & ok[k:]).sum())
+    if var_n == 0 or var == 0:
+        return None, 0.0
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ac = np.where(cnt >= min_overlap, num / cnt, np.nan) / (var / var_n)
+    peaks = [k for k in range(lo, min(hi, len(ac) - 2) + 1)
+             if np.isfinite(ac[k]) and ac[k] > 0
+             and ac[k] >= np.nan_to_num(ac[k - 1], nan=-9) and ac[k] >= np.nan_to_num(ac[k + 1], nan=-9)]
+    if not peaks:
+        return None, 0.0
+    best = max(ac[k] for k in peaks)
+    k = min(p for p in peaks if ac[p] >= peak_ratio * best)
+    # parabolic interpolation: sparse sampling quantizes the lag (e.g. 1 in 25 = 4%)
+    lag = float(k)
+    a, b, c = ac[k - 1], ac[k], ac[k + 1]
+    if np.isfinite(a) and np.isfinite(c) and (a - 2 * b + c) < 0:
+        lag += 0.5 * (a - c) / (a - 2 * b + c)
+    if ac[k] < min_conf:
+        return None, float(ac[k])
+    return 2 * 60.0 * fps / lag, float(ac[k])
 
 
 def clip_stroke_rate(segments: list[Segment], fps: float, max_interval_s: float = 2.5):

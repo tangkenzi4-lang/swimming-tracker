@@ -17,8 +17,18 @@ Update (later on 2026-11-05): measured against 4,031 hand-labeled SWIM-360 frame
 - Try preprocessing on and off, the heavy and full models, and RTMPose if MediaPipe is weak.
 - **Done when:** a short report states which views are usable. If none are good enough, the next step is getting better footage, not writing more code.
 
-## M2: Stroke rate 🟡 in progress (paused 2026-11-05)
+## M2: Stroke rate 🟡 validated on labeled footage; waiting on our own footage
 Status: `swimtrack/stroke.py` detects glides and stroke events (min wrist "forwardness" crossing the shoulder line), skips non-horizontal frames, and pools intervals across passes. On v1, the clean stretches agree with the frames by eye (e.g. strokes at 704/736/774 and 1621/1661/1697, about 1.2 s apart → about 49 strokes/min by hand). The pooled detector estimate is 61 strokes/min from only 4 intervals, so it doesn't agree yet. Open issues: some real strokes are dropped (e.g. 1701), some short intervals (23–27 frames) may be wrong, and it's unclear whether the far arm is visible (if it isn't, the rate is halved). v1 has too few continuous strokes per pass to reach the ±3/min target. That needs footage with 10 s or more of continuous swimming.
+
+Update (later on 2026-11-05): re-ran on the new default keypoints (video tracking + auto-rotate) after `swimtrack clean`, which drops impossible torso sizes, over-long limbs and one-frame jumps. The pooled rate is now **52 strokes/min (4 intervals) vs about 49 by hand**. That's closer, but the detector still finds only **3 of the 6 hand-counted pulls**:
+- **704:** the wrist is visible in only 5 of 17 frames.
+- **1621 and 1697:** the estimated wrist never crosses behind the shoulder line (it stays 0.16–0.23 torso lengths ahead).
+
+The threshold was deliberately not tuned to these 6 points. Next step: validate on SWIM-360, where the hand-labeled wrist tracks give true stroke timing to compare against, even at its sparse sampling.
+
+Update (2026-11-06), validated on SWIM-360 ([report](docs/m2_stroke_rate.md)): counting individual pulls gets the rate within ±6% (about ±3/min) on only 1 of 9 labeled swims. MediaPipe misses and doubles pulls: 68% found, 61% precision. The new `stroke.cycle_rate` measures the rhythm of the near-side arm instead. It reports a rate on 7 of 9 swims, **all within ±2%**, and withholds the other 2 as low confidence. On v1 it correctly reports no rate (passes too short). Remaining for "done": a hand-count check on our own continuous side-on footage.
+
+The filter itself, checked against SWIM-360 labels: on the weak single-frame setup it removes 16% of joints, and 81% of those were wrong (accuracy of the rest 55% → 62%). On the default setup it removes only 0.6%, because the remaining errors look anatomically plausible. The jump threshold is 1.0 torso length; 0.5 cut real wrist pulls.
 - Find the arm cycle from the wrist trajectory (peak detection or autocorrelation).
 - **Done when:** the computed stroke rate is within ±3 strokes/min of a hand count on every usable clip.
 

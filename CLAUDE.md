@@ -62,6 +62,7 @@ Auto-rotate is **on by default**: each frame is also analysed turned ±90°, so 
 
 ```bash
 python -m swimtrack.evaluate report outputs/swim360_*.npz   # pose accuracy vs SWIM-360 hand labels
+python -m swimtrack.stroke_eval outputs/swim360_videomode_rot_pre.npz   # stroke rate vs SWIM-360 labels
 ```
 
 ## Code layout
@@ -72,7 +73,8 @@ python -m swimtrack.evaluate report outputs/swim360_*.npz   # pose accuracy vs S
 - `swimtrack/render.py` draws the overlay. It draws low-confidence joints dim and never uses them for metrics.
 - `swimtrack/video.py` holds the rotation and preprocessing shared by extract and render.
 - `swimtrack/quality.py` and `swimtrack/sheet.py` power the `quality` and `sheet` commands: label-free pose quality stats and contact sheets.
-- `swimtrack/stroke.py` is the M2 stroke detector (in progress, not validated).
+- `swimtrack/stroke.py` is M2. `cycle_rate` (near-arm rhythm) is the validated stroke rate; `detect` finds individual pulls, but those are unreliable on MediaPipe keypoints. `swimtrack/stroke_eval.py` validates both on SWIM-360 (`docs/m2_stroke_rate.md`).
+- `swimtrack/clean.py` (`python -m swimtrack clean <keypoints>`) drops impossible frames and joints: torso size jumps, over-long limbs, one-frame glitches. Run it before computing metrics.
 - `swimtrack/swim360.py` loads the SWIM-360 dataset. `swimtrack/evaluate.py` scores pose accuracy against its labels.
 - `swimtrack/pose.py` is the experimental tracking crop (`extract --crop`).
 - `pose.py` is the original prototype, superseded by `swimtrack/`. It's kept for reference only.
