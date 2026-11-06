@@ -26,8 +26,12 @@ def _summary(kp: Keypoints) -> None:
 
 def cmd_extract(a) -> Keypoints:
     from .extract import extract
-    print(f"Extracting {a.video} (rotate={a.rotate}, preprocess={not a.no_preprocess})")
-    kp = extract(a.video, a.model, rotate_deg=a.rotate, preprocess=not a.no_preprocess)
+    auto = not a.no_auto_rotate
+    crop = a.crop
+    print(f"Extracting {a.video} (rotate={a.rotate}, auto_rotate={auto}, crop={crop}, "
+          f"preprocess={not a.no_preprocess})")
+    kp = extract(a.video, a.model, rotate_deg=a.rotate, preprocess=not a.no_preprocess,
+                 auto_rotate=auto, crop=crop)
     path = a.keypoints or _default(a.video, "keypoints.npz")
     kp.save(path)
     _summary(kp)
@@ -79,6 +83,11 @@ def main() -> None:
             s.add_argument("--rotate", type=int, choices=(0, 90, 180, 270), default=0,
                            help="rotate frames clockwise before analysis")
             s.add_argument("--no-preprocess", action="store_true", help="skip underwater color correction")
+            s.add_argument("--no-auto-rotate", action="store_true",
+                           help="don't also try the frame turned ±90° (faster, much less accurate side-on)")
+            s.add_argument("--crop", action="store_true",
+                           help="experimental: crop around the tracked swimmer, single-frame mode. "
+                                "Scored worse than the default video tracking on SWIM-360 (see docs/m1_pose_quality.md)")
         if name != "extract":
             s.add_argument("--output", help="annotated video path (default outputs/<name>.annotated.mp4)")
             s.add_argument("--min-vis", type=float, default=0.5, help="min landmark visibility for metrics")

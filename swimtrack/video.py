@@ -20,6 +20,20 @@ def rotate(frame: np.ndarray, degrees: int) -> np.ndarray:
     return frame if code is None else cv2.rotate(frame, code)
 
 
+def unrotate_points(pts: np.ndarray, degrees: int, w: int, h: int) -> np.ndarray:
+    """Map (N, >=2) pixel points from a frame rotated clockwise by `degrees` back to
+    the original w x h frame. Extra columns (e.g. visibility) are kept."""
+    out = pts.copy()
+    u, v = pts[:, 0], pts[:, 1]
+    if degrees == 90:      # original (x, y) -> rotated (h-1-y, x)
+        out[:, 0], out[:, 1] = v, h - 1 - u
+    elif degrees == 270:   # original (x, y) -> rotated (y, w-1-x)
+        out[:, 0], out[:, 1] = w - 1 - v, u
+    elif degrees == 180:
+        out[:, 0], out[:, 1] = w - 1 - u, h - 1 - v
+    return out
+
+
 def preprocess_underwater(frame: np.ndarray) -> np.ndarray:
     """Restore some red (absorbed underwater) and boost local contrast."""
     b, g, r = cv2.split(frame)

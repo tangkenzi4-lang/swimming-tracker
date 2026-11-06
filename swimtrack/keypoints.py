@@ -7,6 +7,8 @@ A keypoints file (.npz) holds:
     detected   bool    (T,)        a pose was found in this frame
     fps, width, height, rotate     metadata (width/height are after rotation)
     preprocess bool                underwater preprocessing was applied
+    auto_rotate bool               frames were also analysed turned ±90° (older files: absent = False)
+    crop bool                      tracking crop around the swimmer was used (absent = False)
     source, model  str
 No gap filling happens here: missing stays missing, so metrics can decide.
 """
@@ -51,6 +53,8 @@ class Keypoints:
     preprocess: bool
     source: str
     model: str
+    auto_rotate: bool = False
+    crop: bool = False
 
     def save(self, path: str) -> None:
         np.savez_compressed(
@@ -64,6 +68,8 @@ class Keypoints:
             preprocess=self.preprocess,
             source=self.source,
             model=self.model,
+            auto_rotate=self.auto_rotate,
+            crop=self.crop,
         )
 
     @classmethod
@@ -79,6 +85,8 @@ class Keypoints:
             preprocess=bool(d["preprocess"]),
             source=str(d["source"]),
             model=str(d["model"]),
+            auto_rotate=bool(d["auto_rotate"]) if "auto_rotate" in d else False,
+            crop=bool(d["crop"]) if "crop" in d else False,
         )
 
     def point(self, frame: int, idx: int, min_vis: float = 0.5):
