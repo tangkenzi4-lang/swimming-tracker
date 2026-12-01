@@ -52,6 +52,6 @@ MediaPipe's arm depth follows its shoulder depth almost exactly (elbow, wrist an
 
 ## Still needed for M4
 
-- Reference ranges from a cited source, kept in one config file.
+- Reference ranges from a cited source, kept in one config file. Started 2026-12-01: trunk incline has two cited sources in `config/reference_ranges.toml` (see `docs/reference_ranges.md`); hip bend and catch elbow have none verified yet.
 - Better elbow/wrist placement during the catch (a different pose model, or training on coach-labeled clips). Arm choice is not the bottleneck.
 - A coach to review flags on 10 or more clips.

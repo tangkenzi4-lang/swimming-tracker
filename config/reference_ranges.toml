@@ -1,0 +1,44 @@
+# Reference values for body-position cues (CLAUDE.md: every range needs a cited
+# source and lives in this one file). Each entry records what was measured, how,
+# and on whom, so it can be compared fairly with our own angles.
+#
+# These are DESCRIPTIVE population values, not good/bad thresholds. The report
+# must not turn them into verdicts until a coach has reviewed them (M4 "done
+# when"). Read with tomllib (Python 3.11+). Only values checked in the source
+# text are listed; see docs/reference_ranges.md for what was searched and why
+# some cues have no entry yet.
+
+[trunk_incline]
+# Our metric: report.angles "body" / angle_eval "trunk" = shoulder-midpoint to
+# hip-midpoint line vs image horizontal, 2D, degrees (0 = flat). Median over
+# all horizontal frames of a pass. Our error vs SWIM-360 labels: median 3.3 deg,
+# bias -2.8 deg (docs/m4_angles.md). Needs a level camera (not yet calibrated).
+definition = "angle between the shoulder-hip segment and the horizontal (water line), 2D sagittal view"
+
+[[trunk_incline.reference]]
+population = "competitive long-distance swimmers (n = 13, 400 m free <= 360 s), sex not reported"
+speed = "maximal lactate steady state, 1.06 +/- 0.14 m/s, 30 min"
+instant = "end of the insweep, non-breathing cycles"
+mean_deg = [10.8, 10.5, 10.3, 10.0, 10.1]   # at 0/25/50/75/100% of the 30 min test
+sd_deg = [3.8, 3.9, 3.4, 3.9, 3.8]
+source = "Figueiredo P, Nazario R, Sousa M, Pelarigo JG, Vilas-Boas JP, Fernandes R. Kinematical analysis along maximal lactate steady state swimming intensity. J Sports Sci Med. 2014;13(3):610-615."
+url = "https://www.jssm.org/jssm-13-610.xml-Fulltext"
+checked = "2026-12-01, full text and Table 1"
+
+[[trunk_incline.reference]]
+population = "non-expert male swimmers (n = 18, no club or competition history), age 19"
+speed = "25 m maximal front crawl, about 1.5 m/s"
+instant = "right-hand entry, mean of two non-breathing cycles"
+mean_deg = [15.5]   # text: "approximately 15-16 deg"; table value not verified
+sd_deg = []
+source = "Costa MJ, Machado ML, Pserchia P-A, Hamaoui A, Santos CC. Relationship between front crawl trunk incline and lower limbs' biomechanics in non-expert swimmers. Appl Sci. 2025;15(12):6676. doi:10.3390/app15126676"
+url = "https://www.mdpi.com/2076-3417/15/12/6676"
+checked = "2026-12-01, introduction, methods and discussion text"
+note = "Cites Zamparo et al. 2009 (Eur J Appl Physiol 106:195-205, doi:10.1007/s00421-009-1007-8) for competitive swimmers staying near 10 deg across speeds. Zamparo's full text was not accessible, so its numbers are not listed."
+
+# [hip_bend]   no entry: no source found yet for 180 - shoulder-hip-ankle.
+# [catch_elbow] no entry: a ~105 deg "optimal insweep elbow flexion" figure is
+#   cited second-hand (Mooney et al. 2016, Sensors 16:18, citing Payton,
+#   Baltzopoulos & Bartlett 2002, J Appl Biomech 18:243-256), but the primary
+#   paper wasn't accessible, so the angle definition (included angle vs flexion
+#   from straight), the instant and the sample are unverified.

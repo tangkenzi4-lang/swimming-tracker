@@ -55,6 +55,6 @@ No background jobs.
    - A non-developer to read a report (M5 "done when").
    - A coach.
 3. **Claude can do now:**
-   - Search for cited reference ranges for body line and catch elbow, kept in one config file.
+   - Cited reference ranges: started 2026-12-01 in `config/reference_ranges.toml` + `docs/reference_ranges.md`. Trunk incline has 2 sources; hip bend and catch elbow have none verified (Payton 2002 full text needed).
    - ~~Fix the elbow arm choice~~ Done 2026-12-01: arm choice is not the bottleneck (correct arm only gains ~0.6°).
    - Calibrate the body angle against the water surface or lane line.

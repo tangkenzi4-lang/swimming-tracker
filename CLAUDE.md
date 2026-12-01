@@ -91,4 +91,4 @@ python -m swimtrack.angle_eval outputs/swim360_video_rot_pre_z.npz    # body-pos
 - Each milestone in `MILESTONES.md` has a "done when" line. Work toward it, and check it before calling the milestone done.
 - Prefer numbers over eyeballing. Report per-clip detection rate and keypoint confidence whenever pose code changes.
 - Write generated videos and plots to `outputs/` (gitignored).
-- Don't hard-code reference ranges without a source. Cite the paper or coach and put the ranges in one config file.
+- Don't hard-code reference ranges without a source. Cite the paper or coach and put the ranges in `config/reference_ranges.toml` (notes in `docs/reference_ranges.md`).
