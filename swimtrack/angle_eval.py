@@ -5,18 +5,26 @@ Angles (2D, image plane, side view):
 - hip bend: 180 - angle shoulder-hip-ankle on the near side (0 = straight body line;
             larger = legs sinking or piking)
 - knee:     hip-knee-ankle on the near side (180 = straight)
-- elbow:    shoulder-elbow-wrist on the near arm; "catch" = wrist 0.1-0.9 torso
-            lengths ahead of the shoulders (per labels)
+- elbow:    shoulder-elbow-wrist on the camera-side arm; "catch" = that wrist
+            0.1-0.9 torso lengths ahead of the shoulders (per labels)
 
-Near side in the labels = the side whose joints are labeled visible. For
-MediaPipe it's picked label-free (higher visibility). An "oracle" row shows the
-error if the right arm were always picked, to separate arm-picking from
-joint-placement error. Only frames where MediaPipe found a pose are scored.
+Reference side for the legs = the side whose leg joints are labeled visible.
+Reference arm = the camera-side arm, from the torso and legs (labeled visible
+shoulder/hip/knee/ankle, running median over 15 frames). The arm's own visible
+flags are not used: annotators mark the far arm visible whenever it swings in
+front of the body, so "visible arm" flips 18-53 times per swim while the
+swimmer's side doesn't change. SWIM-360 labels both arms' positions in every
+frame (flag 1 = occluded but placed), so the camera-side arm always has a label.
+
+For MediaPipe the arm is picked label-free (higher elbow+wrist visibility, as in
+report.angles). The "oracle" row picks the MediaPipe arm that is physically the
+reference arm (nearest by elbow+wrist position), which separates arm-picking
+from joint-placement error. Only frames where MediaPipe found a pose are scored.
 
 This measures accuracy only. It sets no good/bad thresholds: those need a cited
 source (CLAUDE.md).
 
-    python -m swimtrack.angle_eval outputs/swim360_videomode_rot_pre.npz
+    python -m swimtrack.angle_eval outputs/swim360_video_rot_pre_z.npz
 """
 
 import argparse
@@ -46,12 +54,19 @@ def _side(A, joints, labels):
     return (vr > vl).astype(int)
 
 
+def _camera_side(G, k: int = 15):
+    """Per-frame camera side from labels: 0 left, 1 right (torso + legs, running median)."""
+    s = sum((G[:, j + 1, 2] == 2).astype(float) - (G[:, j, 2] == 2) for j in (SH, HIP, KN, AN))
+    h = k // 2
+    return np.array([np.median(s[max(0, i - h): i + h + 1]) > 0 for i in range(len(s))], dtype=int)
+
+
 def _pick(A, j, side):
     return A[np.arange(len(A)), j + np.clip(side, 0, 1), :2]
 
 
 def errors(path: str) -> dict[str, np.ndarray]:
-    out = {k: [] for k in ("trunk", "hip bend", "knee", "elbow (all)", "elbow (catch)", "elbow (catch, oracle side)")}
+    out = {k: [] for k in ("trunk", "hip bend", "knee", "elbow (all)", "elbow (catch)", "elbow (catch, oracle arm)")}
     for (_, _, phase), G, P in sequences(path):
         if not phase.startswith("swim"):
             continue
@@ -71,21 +86,21 @@ def errors(path: str) -> dict[str, np.ndarray]:
         out["hip bend"].append(hb(P, pl)[m] - hb(G, gl)[m])
         out["knee"].append(kn(P, pl)[m] - kn(G, gl)[m])
 
-        ga, pa = _side(G, (EL, WR), True), _side(P, (EL, WR), False)
+        ga, pa = _camera_side(G), _side(P, (EL, WR), False)
         el = lambda A, s: _ang(_pick(A, SH, s), _pick(A, EL, s), _pick(A, WR, s))
         ge, pe = el(G, ga), el(P, pa)
-        both = np.stack([el(P, np.full(len(P), s)) for s in (0, 1)], axis=1)
         sh = G[:, SH:SH + 2, :2].mean(1)
         hip = G[:, HIP:HIP + 2, :2].mean(1)
         direction = np.sign(np.median(G[:, 0, 0] - hip[:, 0]))
         fwd = (_pick(G, WR, ga)[:, 0] - sh[:, 0]) * direction / np.linalg.norm(sh - hip, axis=1)
-        m = det & (ga >= 0)
+        m = det
         catch = m & (fwd > 0.1) & (fwd < 0.9)
         out["elbow (all)"].append(pe[m] - ge[m])
         out["elbow (catch)"].append(pe[catch] - ge[catch])
-        diff = np.nan_to_num(np.abs(both - ge[:, None]), nan=np.inf)
-        best = np.take_along_axis(both, np.argmin(diff, axis=1)[:, None], 1)[:, 0]
-        out["elbow (catch, oracle side)"].append(best[catch] - ge[catch])
+        dist = np.stack([sum(np.linalg.norm(P[:, j + s, :2] - _pick(G, j, ga), axis=1) for j in (EL, WR))
+                         for s in (0, 1)], axis=1)
+        oracle = np.argmin(np.nan_to_num(dist, nan=np.inf), axis=1)
+        out["elbow (catch, oracle arm)"].append(el(P, oracle)[catch] - ge[catch])
     return {k: (lambda e: e[np.isfinite(e)])(np.concatenate(v)) for k, v in out.items()}
 
 

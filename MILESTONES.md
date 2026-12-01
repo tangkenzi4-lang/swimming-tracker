@@ -40,7 +40,7 @@ Status (2026-11-06, [report](docs/m3_breathing.md)): `swimtrack/breath.py` uses 
 - **Done when:** the computed breath counts and sides match a hand count on usable clips.
 
 ## M4: Body-position cues 🟡 angle accuracy measured
-Status (2026-11-06, [report](docs/m4_angles.md)): against SWIM-360 labels, the trunk angle is within 3° (median) and hip bend within 5°. The catch elbow is within 8°, falling to 5° if the right arm is picked, so arm choice is the weak point. No good/bad thresholds yet: they need a cited source and a coach.
+Status (2026-11-06, [report](docs/m4_angles.md)): against SWIM-360 labels, the trunk angle is within 3° (median) and hip bend within 5°. The catch elbow is within about 9°. Update (2026-12-01): an earlier estimate said picking the right arm would cut that to 5°. That was an evaluation artifact (the reference arm flipped, and the oracle took the better of two guesses). Picking the physically correct arm gives only 8.5°, so the limit is joint placement during the catch, not arm choice. No good/bad thresholds yet: they need a cited source and a coach.
 - Body line angle (hip/leg sink) and elbow angle during the catch, normalized by limb length.
 - Reference ranges come from cited sources and live in one config file.
 - **Done when:** a coach reviews the output on 10 or more clips and agrees with most of the flags.

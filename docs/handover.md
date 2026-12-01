@@ -22,7 +22,7 @@ Written when the previous Claude session got too long. Read this, `CLAUDE.md` an
 | M0, M1 | done | Default pose: VIDEO mode + auto-rotate, 77% visible wrists |
 | M2 stroke rate | validated on SWIM-360 | 8/9 swims reported, all within ±4%, 1 withheld |
 | M3 breathing | prototype | pattern 4/5, 81% of camera-side breaths found, no side |
-| M4 body position | accuracy measured | trunk 3°, hip bend 5°, catch elbow 8.6° (arm choice is the problem; depth didn't fix it) |
+| M4 body position | accuracy measured | trunk 3°, hip bend 5°, catch elbow 9.1° (limit is joint placement, not arm choice; see docs/m4_angles.md re-check) |
 | M5 report | built | P013 test: 55.1 vs true 55.4 strokes/min; v1 correctly gets no rate |
 
 ## Decisions made
@@ -56,5 +56,5 @@ No background jobs.
    - A coach.
 3. **Claude can do now:**
    - Search for cited reference ranges for body line and catch elbow, kept in one config file.
-   - Fix the elbow arm choice; MediaPipe's arm labels probably swap within a pass.
+   - ~~Fix the elbow arm choice~~ Done 2026-12-01: arm choice is not the bottleneck (correct arm only gains ~0.6°).
    - Calibrate the body angle against the water surface or lane line.
