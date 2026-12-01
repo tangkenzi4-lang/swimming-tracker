@@ -102,10 +102,27 @@ Date: 2026-11-05.
 - **Current default** (`swimtrack extract`): VIDEO mode + auto-rotate + underwater preprocessing. On labeled footage that's 77% of visible wrists and 78% of elbows correct.
 - **If arm accuracy needs to go higher:** fine-tune a pose model on SWIM-360, or try RTMPose. With MediaPipe's current numbers, the bigger lever is probably better footage (higher resolution, a swimmer who fills more of the frame), not more pose engineering.
 
+## RTMPose (2026-11-06)
+
+`swimtrack/rtm.py` runs RTMPose-m (rtmlib "balanced": a YOLOX-m person detector plus RTMPose-m 256×192, trained on 7 body datasets) on each frame alone. There's no tracking between frames. Reproduce with `python -m swimtrack.rtm --rotate auto`, then `python -m swimtrack.evaluate report outputs/swim360_rtm_*.npz`. Visible joints, swap-tolerant PCK@0.2:
+
+| config | shoulder | elbow | wrist | hip | knee |
+|---|---|---|---|---|---|
+| RTMPose-m, whole frame | 60% | 47% | 46% | 50% | 59% |
+| RTMPose-m + auto-rotate | **70%** | **60%** | **56%** | **72%** | **78%** |
+| RTMPose-m + auto-rotate + underwater preprocessing | 64% | 56% | 54% | 67% | 73% |
+| *for comparison:* MediaPipe IMAGE + auto-rotate | 53% | 52% | 51% | 51% | 58% |
+| *for comparison:* **MediaPipe VIDEO + auto-rotate (default)** | **83%** | **78%** | **77%** | **80%** | **90%** |
+
+- **Frame by frame, RTMPose beats MediaPipe** (wrists 56% vs 51%). But MediaPipe's video tracking is worth much more, so the default stays.
+- **Downstream it's worse on everything.** Stroke rate is within ±6% on 2/9 swims (MediaPipe: 7/9). The catch elbow is within 10° on 56% of frames (58%). Hip bend is within 10° on 68% (78%). The breathing pattern is right on 1/5 (4/5).
+- **Auto-rotate helps RTMPose too** (+10 points on wrists). Its crop is portrait-shaped, so a horizontal swimmer is squeezed.
+- **Underwater preprocessing hurts RTMPose** (−2 to −5 points), unlike MediaPipe.
+- **Not tried:** RTMPose-x ("performance", another download), and smoothing RTMPose over time. The bigger lever is still fine-tuning on SWIM-360 (needs a GPU) or better footage.
+
 ## Not tried yet
 
 - **MediaPipe "full"/"lite" models:** these would need another model file downloaded. Heavy is the most accurate of the three, so they are unlikely to help.
-- **RTMPose (via `rtmlib` or MMPose):** a stronger alternative that's worth a test if new footage is still weak. It needs an extra install.
 - **Cropping with a proper person detector**, as opposed to our pose-based tracking crop. It might still help the deck clips, where the swimmer is tiny, but the tracking crop didn't help underwater.
 
 ## What footage to collect

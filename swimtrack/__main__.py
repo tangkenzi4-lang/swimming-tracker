@@ -1,8 +1,10 @@
-"""CLI: python -m swimtrack {extract,render,run} ...
+"""CLI: python -m swimtrack {report,extract,render,run,clean,quality,sheet} ...
 
+    report   video -> outputs/<name>.report.md + outputs/<name>.report.mp4
+             (extracts keypoints first if outputs/<name>.keypoints.npz is missing)
     extract  video -> outputs/<name>.keypoints.npz
-    render   keypoints + video -> outputs/<name>.annotated.mp4
-    run      both
+    render   keypoints + video -> outputs/<name>.annotated.mp4 (skeleton only)
+    run      extract + render
 """
 
 import argparse
@@ -65,6 +67,30 @@ def cmd_clean(a) -> None:
     print(f"Saved {out}")
 
 
+def cmd_report(a) -> None:
+    from .report import analyze, render_report, summary
+    kp_path = a.keypoints or _default(a.video, "keypoints.npz")
+    if Path(kp_path).exists():
+        kp = Keypoints.load(kp_path)
+        print(f"Using keypoints {kp_path}")
+        if not kp.auto_rotate or kp.crop:
+            print("Warning: these keypoints weren't made with the current default (video tracking + auto-rotate). "
+                  "Delete the file or pass --keypoints to re-extract for the validated accuracy.")
+    else:
+        a.rotate, a.no_preprocess, a.no_auto_rotate, a.crop = 0, False, False, False
+        a.keypoints = kp_path
+        kp = cmd_extract(a)
+    an = analyze(kp)
+    md = a.output or _default(a.video, "report.md")
+    Path(md).write_text(summary(an, Path(a.video).name))
+    print(Path(md).read_text())
+    print(f"Saved summary to {md}")
+    if not a.no_video:
+        mp4 = md.removesuffix(".md") + ".mp4"
+        render_report(an, a.video, mp4)
+        print(f"Saved video to {mp4}")
+
+
 def cmd_sheet(a) -> None:
     from .sheet import contact_sheet
     kp_path = a.keypoints or _default(a.video, "keypoints.npz")
@@ -76,6 +102,12 @@ def cmd_sheet(a) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(prog="swimtrack")
     sub = p.add_subparsers(dest="cmd", required=True)
+    rp = sub.add_parser("report", help="stroke rate, breathing and body position: summary + annotated video")
+    rp.add_argument("video")
+    rp.add_argument("--keypoints", help="default outputs/<name>.keypoints.npz (extracted if missing)")
+    rp.add_argument("--model", default=DEFAULT_MODEL)
+    rp.add_argument("--output", help="summary path (default outputs/<name>.report.md; video goes next to it)")
+    rp.add_argument("--no-video", action="store_true")
     cl = sub.add_parser("clean", help="drop physically impossible frames/joints from a keypoints file")
     cl.add_argument("keypoints")
     cl.add_argument("--output", help="default: <name>.clean.keypoints.npz")
@@ -106,7 +138,9 @@ def main() -> None:
             s.add_argument("--min-vis", type=float, default=0.5, help="min landmark visibility for metrics")
     a = p.parse_args()
 
-    if a.cmd == "quality":
+    if a.cmd == "report":
+        cmd_report(a)
+    elif a.cmd == "quality":
         cmd_quality(a)
     elif a.cmd == "clean":
         cmd_clean(a)

@@ -39,6 +39,8 @@ class Segment:
     strokes: list[int] = field(default_factory=list)  # absolute frame indices
     signal: np.ndarray | None = None  # (n, 2) wrist forwardness, NaN where untrusted/non-horizontal
     vis: np.ndarray | None = None     # (n, 2) wrist visibility
+    near: np.ndarray | None = None    # (n,) index 0/1 of the camera-side arm per frame
+    near_from: str = ""               # "depth" or "visibility"
 
     @property
     def intervals(self) -> np.ndarray:
@@ -157,7 +159,8 @@ def detect(kp: Keypoints, min_vis: float = 0.5, pull_threshold: float = 0.0,
 
         back = np.nanmin(np.where(np.isnan(f), np.inf, f), axis=1)
         back[np.isinf(back)] = np.nan
-        seg = Segment(s, e, direction, glide, signal=f, vis=lm[:, [L_WR, R_WR], 3])
+        near, near_from = near_side(lm)
+        seg = Segment(s, e, direction, glide, signal=f, vis=lm[:, [L_WR, R_WR], 3], near=near, near_from=near_from)
         refractory = int(refractory_s * kp.fps)
         last = -10 ** 9
         for k in range(1, len(back)):
@@ -171,13 +174,38 @@ def detect(kp: Keypoints, min_vis: float = 0.5, pull_threshold: float = 0.0,
     return segments
 
 
+def near_side(lm: np.ndarray, k: int = 5) -> tuple[np.ndarray, str]:
+    """Per-frame index (0 = left, 1 = right label) of the arm nearer the camera.
+
+    Preferred: MediaPipe's relative depth z of the two shoulders (smaller = nearer),
+    median-filtered over k frames. The shoulders stay on their side of the body
+    through the stroke, so this doesn't flip arm-to-arm the way wrist visibility
+    can. On the SWIM-360 P013 swim, wrist visibility switched arms 58 times in one
+    pass and doubled the stroke rate; shoulder depth never switched.
+    Fallback, when there's no depth (e.g. older SWIM-360 prediction files): the
+    wrist with the higher visibility.
+    """
+    z = lm[:, [L_SH, R_SH], 2].astype(float)
+    has_z = np.isfinite(z).all(axis=1) & (np.abs(z).sum(axis=1) > 0)
+    if has_z.mean() >= 0.5:
+        raw = np.where(has_z, (z[:, 1] < z[:, 0]).astype(float), np.nan)
+        half = k // 2
+        out = np.empty(len(raw), dtype=int)
+        for i in range(len(raw)):
+            w = raw[max(0, i - half): i + half + 1]
+            w = w[np.isfinite(w)]
+            out[i] = int(np.median(w) > 0.5) if len(w) else (out[i - 1] if i else 0)
+        return out, "depth"
+    return np.argmax(np.nan_to_num(lm[:, [L_WR, R_WR], 3]), axis=1), "visibility"
+
+
 def cycle_rate(segments: list[Segment], fps: float, min_cycle_s: float = 0.8,
                max_cycle_s: float = 4.0, peak_ratio: float = 0.6, min_overlap: int = 20,
                skip_glide: bool = False, min_conf: float = 0.25):
     """Stroke rate from the rhythm of the near-side arm, not from individual events.
 
-    Per frame we follow the more visible wrist: in a side view that's the arm on
-    the camera side, so it is one physical arm for the whole pass even when
+    Per frame we follow the camera-side arm (`near_side`: shoulder depth, else
+    wrist visibility), which is one physical arm for the whole pass even when
     MediaPipe's left/right labels flip. Its forwardness repeats once per arm
     cycle. The autocorrelation, pooled over all segments (glides and gaps
     excluded), peaks at that cycle; strokes/min = 2 arms x 60 / cycle.
@@ -204,9 +232,9 @@ def cycle_rate(segments: list[Segment], fps: float, min_cycle_s: float = 0.8,
     lo, hi = max(2, int(min_cycle_s * fps)), int(np.ceil(max_cycle_s * fps))
     num, cnt, var_n, var = np.zeros(hi + 2), np.zeros(hi + 2), 0, 0.0
     for seg in segments:
-        if seg.signal is None or seg.vis is None:
+        if seg.signal is None or seg.near is None:
             continue
-        near = np.argmax(seg.vis, axis=1)
+        near = seg.near
         x = seg.signal[np.arange(len(near)), near].copy()
         if skip_glide:
             x[seg.glide] = np.nan

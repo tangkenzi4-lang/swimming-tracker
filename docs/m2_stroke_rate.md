@@ -8,6 +8,30 @@ Date: 2026-11-06. Reproduce: `python -m swimtrack.stroke_eval outputs/swim360_vi
 - **Measuring the rhythm of the near-side arm does work.** 7 of 9 swims get a rate, and all 7 are within ±2%. The other 2 are reported as "no rate" (low confidence) instead of a wrong number. This is now `stroke.cycle_rate`.
 - **v1 gets no rate.** Its passes are too short (mostly under 2 arm cycles) and too low-resolution. This matches the earlier conclusion that M2 needs footage with 10 s or more of continuous swimming.
 
+## Update 2026-12-01: choosing the near arm by depth
+
+**What went wrong.** The end-to-end test of the new report (M5) exposed a flaw. On a fresh extraction of the P013 swim, "the more visible wrist" switched arms 58 times in one pass. The rhythm then repeated once per stroke instead of once per arm cycle, and the report said 110 strokes/min against a true 55. The confidence was high (0.45), so the confidence floor didn't catch it. P021 had shown the same risk earlier, at a closer margin.
+
+**The fix.** `stroke.near_side` now picks the camera-side arm by MediaPipe's relative depth (z) of the two shoulders, median-filtered over 5 frames. The shoulders stay on their side of the body all through the stroke, and on P013 this choice never switched arms. Files without depth fall back to wrist visibility, so the table further down still reproduces.
+
+**Re-validated.** To test this, the SWIM-360 predictions were re-run through exactly the `swimtrack extract` code, with depth saved: `python -m swimtrack.evaluate predict --video --rotate auto --name video_rot_pre_z`. Each sequence is fed at 12 fps (real time at the inferred 120 fps). Pose accuracy is within a point of the earlier run (visible wrists 76% vs 77%).
+
+| swimmer | phase | true interval (src frames) | rhythm interval | rhythm rate error | confidence |
+|---|---|---|---|---|---|
+| P007 | swim1 | 120 | 122 | −2% | 0.39 |
+| P007 | swim2 | 120 | 120 | 0% | 0.33 |
+| P012 | swim1 | 120 | 121 | −1% | 0.62 |
+| P013 | swim1 | 130 | 129 | +1% | 0.55 |
+| P014 | swim1 | 145 | 145 | 0% | 0.48 |
+| P020 | swim2 | 155 | 152 | +2% | 0.56 |
+| P021 | swim1 | 140 | 140 | 0% | 0.23, withheld |
+| P021 | swim2 | 150 | 157 | −4% | 0.30 |
+| P022 | swim1 | 130 | 130 | 0% | 0.56 |
+
+**All 9 swims are within ±6%. 8 get a rate, all within ±4%, and 1 is withheld** (before: 7 reported). On the P013 report video, the rate is now 55.1 against a true 55.4, at confidence 0.72. The depth choice was added after a failure, but it was checked on all 9 swims with no tuning. The breathing check is unchanged: pattern 4/5, breaths found 81%.
+
+Reproduce: `python -m swimtrack.stroke_eval outputs/swim360_video_rot_pre_z.npz`.
+
 ## Setup
 
 - **Data:** 12 labeled underwater freestyle sequences from 8 swimmers. 9 are continuous swims of 290–555 labeled frames each; 3 are turns, which have no stroke rate and are listed only for completeness.
@@ -18,7 +42,7 @@ Date: 2026-11-06. Reproduce: `python -m swimtrack.stroke_eval outputs/swim360_vi
 
 **Frame rate.** The source frame rate isn't published. True strokes are 120–155 source frames apart. At 120 fps that's 46–60 strokes/min, a normal easy pace; at 60 fps it would be 23–30, which is implausible. So 120 fps is assumed. Results are in source frames and percent, so they don't depend on this. The frame rate only sets the detector's time limits, and the rhythm result is unchanged anywhere from 90 to 180 fps.
 
-## Results (120 fps assumed)
+## Original results (120 fps assumed; near arm by wrist visibility, the fallback when there's no depth)
 
 | swimmer | phase | true strokes | pulls matched (recall) | precision | true interval (src frames) | pull-count rate error | rhythm rate error | rhythm confidence |
 |---|---|---|---|---|---|---|---|---|

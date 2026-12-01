@@ -7,8 +7,8 @@ from .keypoints import CONNECTIONS, LANDMARKS, Keypoints
 from .video import open_writer, rotate
 
 L = LANDMARKS
-GOOD = (80, 200, 120)
-WARN = (80, 130, 230)
+TEXT = (230, 230, 230)
+# No good/bad colouring: there are no cited reference ranges yet (CLAUDE.md).
 
 
 def frame_metrics(kp: Keypoints, i: int, min_vis: float):
@@ -16,11 +16,11 @@ def frame_metrics(kp: Keypoints, i: int, min_vis: float):
     l_knee = joint_angle(p("left_hip"), p("left_knee"), p("left_ankle"))
     r_knee = joint_angle(p("right_hip"), p("right_knee"), p("right_ankle"))
     return {
-        "Body angle": (body_line_angle(p("left_shoulder"), p("right_shoulder"), p("left_hip"), p("right_hip")), 15),
-        "L elbow": (joint_angle(p("left_shoulder"), p("left_elbow"), p("left_wrist")), 110),
-        "R elbow": (joint_angle(p("right_shoulder"), p("right_elbow"), p("right_wrist")), 110),
-        "L knee bend": (None if l_knee is None else 180 - l_knee, 30),
-        "R knee bend": (None if r_knee is None else 180 - r_knee, 30),
+        "Body angle": body_line_angle(p("left_shoulder"), p("right_shoulder"), p("left_hip"), p("right_hip")),
+        "L elbow": joint_angle(p("left_shoulder"), p("left_elbow"), p("left_wrist")),
+        "R elbow": joint_angle(p("right_shoulder"), p("right_elbow"), p("right_wrist")),
+        "L knee bend": None if l_knee is None else 180 - l_knee,
+        "R knee bend": None if r_knee is None else 180 - r_knee,
     }
 
 
@@ -28,7 +28,7 @@ def _pt(xy):
     return (int(round(xy[0])), int(round(xy[1])))
 
 
-def draw(frame, kp: Keypoints, i: int, min_vis: float):
+def draw(frame, kp: Keypoints, i: int, min_vis: float, panel: bool = True):
     if not kp.detected[i]:
         cv2.putText(frame, "no pose", (16, frame.shape[0] - 16),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1, cv2.LINE_AA)
@@ -48,20 +48,21 @@ def draw(frame, kp: Keypoints, i: int, min_vis: float):
     metrics = frame_metrics(kp, i, min_vis)
     for name, joint in (("L elbow", "left_elbow"), ("R elbow", "right_elbow"),
                         ("L knee bend", "left_knee"), ("R knee bend", "right_knee")):
-        val = metrics[name][0]
+        val = metrics[name]
         if val is not None:
             x, y = _pt(kp.landmarks[i, L[joint]])
             cv2.putText(frame, f"{val:.0f}", (x + 8, y - 8),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.45, (180, 220, 255), 1, cv2.LINE_AA)
 
+    if not panel:
+        return
     panel_h = 30 + len(metrics) * 20
     overlay = frame.copy()
     cv2.rectangle(overlay, (8, 8), (248, 8 + panel_h), (15, 15, 15), -1)
     cv2.addWeighted(overlay, 0.55, frame, 0.45, 0, frame)
     cv2.putText(frame, "SWIM ANALYZER", (16, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.44, (100, 210, 170), 1, cv2.LINE_AA)
-    for row, (name, (val, limit)) in enumerate(metrics.items()):
-        text, color = (f"{name}: --", (140, 140, 140)) if val is None else (
-            f"{name}: {val:.1f} deg", GOOD if val <= limit else WARN)
+    for row, (name, val) in enumerate(metrics.items()):
+        text, color = (f"{name}: --", (140, 140, 140)) if val is None else (f"{name}: {val:.1f} deg", TEXT)
         cv2.putText(frame, text, (16, 46 + row * 20), cv2.FONT_HERSHEY_SIMPLEX, 0.40, color, 1, cv2.LINE_AA)
 
 

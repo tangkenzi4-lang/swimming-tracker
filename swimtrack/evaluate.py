@@ -178,6 +178,37 @@ def report(path: str, alpha: float = 0.2) -> str:
     return "\n".join(lines)
 
 
+def predict_video(model_path: str, preprocess: bool, rotate: str, fps: float = 12.0):
+    """The `swimtrack extract` default (VIDEO mode, tracking across frames) on SWIM-360.
+
+    Each labeled sequence is fed in order as a video with a fresh tracker.
+    fps = 12: labels are every 10th frame of what looks like 120 fps footage
+    (docs/m2_stroke_rate.md), so 12 fps is real time. Also returns MediaPipe's
+    relative depth z per COCO joint, which the stroke-rate near-arm choice uses.
+    """
+    from .extract import track_frames
+    frames = load_frames()   # sorted by video, then frame index
+    pred = np.full((len(frames), 17, 3), np.nan)
+    z = np.full((len(frames), 17), np.nan)
+    start = 0
+    while start < len(frames):
+        end = start
+        while end < len(frames) and frames[end].video == frames[start].video:
+            end += 1
+        seq = frames[start:end]
+        lms, det, _ = track_frames((cv2.imread(str(f.image_path)) for f in seq), fps, model_path,
+                                   preprocess, auto_rotate=(rotate == "auto"), progress_every=0)
+        mp_pts = lms[:, COCO_TO_MP]
+        pred[start:end, :, :2] = mp_pts[..., :2]
+        pred[start:end, :, 2] = mp_pts[..., 3]
+        z[start:end] = mp_pts[..., 2]
+        print(f"  {seq[0].video}: {len(seq)} frames, pose in {det.mean():.0%}", flush=True)
+        start = end
+    gt = np.stack([f.keypoints for f in frames])
+    meta = np.array([(f.swimmer, f.video, f.phase, str(f.image_path)) for f in frames])
+    return pred, gt, meta, z
+
+
 def main():
     p = argparse.ArgumentParser(prog="swimtrack.evaluate")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -191,19 +222,24 @@ def main():
     pr.add_argument("--rotate", choices=("none", "auto"), default="none",
                     help="auto: also try the frame rotated 90° both ways, keep the more confident")
     pr.add_argument("--limit", type=int, help="evaluate an evenly spaced subset of N frames")
+    pr.add_argument("--video", action="store_true",
+                    help="VIDEO mode with tracking, as `swimtrack extract` does (default pipeline); saves depth too")
     rp = sub.add_parser("report")
     rp.add_argument("files", nargs="+")
     rp.add_argument("--alpha", type=float, default=0.2)
     a = p.parse_args()
 
     if a.cmd == "predict":
-        if a.track:
+        extra = {}
+        if a.video:
+            pred, gt, meta, extra["z"] = predict_video(a.model, not a.no_preprocess, a.rotate)
+        elif a.track:
             pred, gt, meta = predict_tracked(a.model, not a.no_preprocess, a.rotate)
         else:
             pred, gt, meta = predict(a.model, not a.no_preprocess, a.crop, a.limit, a.rotate)
         Path("outputs").mkdir(exist_ok=True)
         out = f"outputs/swim360_{a.name}.npz"
-        np.savez_compressed(out, pred=pred, gt=gt, meta=meta)
+        np.savez_compressed(out, pred=pred, gt=gt, meta=meta, **extra)
         print(f"Saved {out}")
         print(report(out))
     else:

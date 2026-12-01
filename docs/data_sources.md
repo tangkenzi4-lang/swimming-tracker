@@ -23,12 +23,26 @@ venv/bin/python -m swimtrack.swim360   # PNG -> 1920px JPEG, deletes each PNG af
 
 Annotation format: one JSON file per frame, in COCO-17 keypoint order (nose, eyes, ears, shoulders, elbows, wrists, hips, knees, ankles, each with a left and right). Each keypoint has a flag: 2 = visible, 1 = labeled but occluded. The `metadata.json` in each swimmer folder gives `frame_step: 10` and the image size (3840×2160).
 
+### Models
+
+| Model | Local path (outside the repo) | What |
+|---|---|---|
+| RTMPose-m body7 256×192 + YOLOX-m HumanArt person detector (rtmlib "balanced") | `~/.cache/rtmlib/hub/checkpoints/*.onnx` | ONNX exports from OpenMMLab (MMPose, Apache-2.0), downloaded 2026-11-06. 51 MB + 94 MB zips, which contain only ONNX weights and config JSON. Used by `swimtrack/rtm.py`. |
+
+`pip install rtmlib onnxruntime`, then fetch the zips with curl. rtmlib's own downloader fails with an SSL certificate error on this python.org Python. rtmlib unpacks the zips on first use.
+
+```bash
+cd ~/.cache/rtmlib/hub/checkpoints
+curl -sSfLO https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/yolox_m_8xb8-300e_humanart-c2c7a14a.zip
+curl -sSfLO https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-m_simcc-body7_pt-body7_420e-256x192-e48f03d0_20230504.zip
+```
+
 ## Recommended
 
 ### 1. SWIM-360 Dynamic CV dataset ⭐ best fit
 - **What:** real swimmers filmed **underwater only**, with **hand-labeled COCO-17 keypoints**. 18,434 frames, 46 sequences, 23 swimmers, all four strokes. Frames are UHD (3840×2160), and faces are blurred.
 - **Freestyle portion:** 4,036 frames across 12 sequences from 9 swimmers. Folder names include `SWIM1`, `SWIM2`, and `TURN` phases. Some folder names say `SIDE_UNDERWATER`, so at least some sequences are side-on. The camera position isn't otherwise documented ("dynamic lane camera").
-- **Sampling:** every 10th frame of each source video. The source frame rate isn't stated, so it's unclear whether the frames are close enough together for stroke-rate timing. It's ideal for pose accuracy either way.
+- **Sampling:** every 10th frame of each source video. The source frame rate isn't stated. Stroke timing suggests about 120 fps, and one stroke spans 12–15 labeled frames, which is close enough for stroke-rate timing (see `docs/m2_stroke_rate.md`).
 - **License:** **Apache-2.0** on both the GitHub repo and the Hugging Face dataset card. It's not gated. The README asks you to cite Camilleri et al. 2026 (a BibTeX entry is in the repo).
 - **Size:** about 14.9 GB for everything, roughly **3.3 GB for freestyle only** (estimated from the frame count).
 - **Get it:** annotations are at [github.com/UM-SWIM-360/swim-360-dynamic-cv-dataset](https://github.com/UM-SWIM-360/swim-360-dynamic-cv-dataset). Images are on Hugging Face as [`UM-SWIM-360/swim-360-dynamic-cv-dataset`](https://huggingface.co/datasets/UM-SWIM-360/swim-360-dynamic-cv-dataset).

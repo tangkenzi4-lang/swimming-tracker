@@ -10,7 +10,7 @@ Result on v1: pose found in 66% of frames. Shoulders and hips have ~1.0 mean vis
 
 ## M1: Measure pose quality on real footage *(gating milestone)* ✅ (2026-11-05)
 Result ([report](docs/m1_pose_quality.md)): only v1 (underwater, side-on) is partly usable. Shoulders and hips are reliable; arms are marginal; knees are poor. The deck clips are not usable and seem to include other strokes. Preprocessing helps, so keep it on. **Next blocker: side-on underwater freestyle footage.** M2 (stroke rate) can be prototyped on v1 in the meantime.
-Update (later on 2026-11-05): measured against 4,031 hand-labeled SWIM-360 frames. MediaPipe on the whole frame places visible wrists correctly 29% of the time. Auto-rotating the frame raises that to 51%, and also cropping to the swimmer raises it to 68%. The best setup without labels is MediaPipe's video tracking plus auto-rotate, at **77% wrists, 78% elbows and 90% knees**. That is now the `swimtrack extract` default. A swimmer-tracking crop was tried and dropped (60%); it's available as the experimental `--crop`.
+Update (later on 2026-11-05): measured against 4,031 hand-labeled SWIM-360 frames. MediaPipe on the whole frame places visible wrists correctly 29% of the time. Auto-rotating the frame raises that to 51%, and also cropping to the swimmer raises it to 68%. The best setup without labels is MediaPipe's video tracking plus auto-rotate, at **77% wrists, 78% elbows and 90% knees**. That is now the `swimtrack extract` default. A swimmer-tracking crop was tried and dropped (60%); it's available as the experimental `--crop`. RTMPose-m was tried too (2026-11-06). It's better than MediaPipe frame by frame (56% vs 51% wrists) but well below MediaPipe with video tracking, and worse on every downstream metric, so MediaPipe stays the default.
 
 - For each clip, record the percentage of frames with a detection and the mean visibility per joint (shoulder, elbow, wrist, hip, knee, ankle).
 - Hand-check about 20 frames per clip and note where the pose is wrong (splash, underwater, far away).
@@ -28,20 +28,25 @@ The threshold was deliberately not tuned to these 6 points. Next step: validate 
 
 Update (2026-11-06), validated on SWIM-360 ([report](docs/m2_stroke_rate.md)): counting individual pulls gets the rate within ±6% (about ±3/min) on only 1 of 9 labeled swims. MediaPipe misses and doubles pulls: 68% found, 61% precision. The new `stroke.cycle_rate` measures the rhythm of the near-side arm instead. It reports a rate on 7 of 9 swims, **all within ±2%**, and withholds the other 2 as low confidence. On v1 it correctly reports no rate (passes too short). Remaining for "done": a hand-count check on our own continuous side-on footage.
 
+Update (2026-12-01): the near arm is now chosen by shoulder depth, after the M5 end-to-end test caught a doubled rate (110 vs 55/min on P013). Re-validated through the exact `extract` code: **all 9 swims within ±6%; 8 reported, all within ±4%; 1 withheld.**
+
 The filter itself, checked against SWIM-360 labels: on the weak single-frame setup it removes 16% of joints, and 81% of those were wrong (accuracy of the rest 55% → 62%). On the default setup it removes only 0.6%, because the remaining errors look anatomically plausible. The jump threshold is 1.0 torso length; 0.5 cut real wrist pulls.
 - Find the arm cycle from the wrist trajectory (peak detection or autocorrelation).
 - **Done when:** the computed stroke rate is within ±3 strokes/min of a hand count on every usable clip.
 
-## M3: Breathing pattern
+## M3: Breathing pattern 🟡 prototyped on SWIM-360
+Status (2026-11-06, [report](docs/m3_breathing.md)): `swimtrack/breath.py` uses the nose height above the body line. The breathing pattern (every N strokes) is right on 4 of 5 checkable SWIM-360 swims, and 77% of camera-side breaths are found (81% on the re-run of 2026-12-01 through the current extract code). The labels only show breaths toward the camera, so precision is unknown. Breathing side isn't possible yet: SWIM-360's faces are blurred. Needs our own unblurred footage and a hand count.
 - Detect head turns from nose/ear visibility and head rotation, then match breaths to stroke cycles.
 - **Done when:** the computed breath counts and sides match a hand count on usable clips.
 
-## M4: Body-position cues
+## M4: Body-position cues 🟡 angle accuracy measured
+Status (2026-11-06, [report](docs/m4_angles.md)): against SWIM-360 labels, the trunk angle is within 3° (median) and hip bend within 5°. The catch elbow is within 8°, falling to 5° if the right arm is picked, so arm choice is the weak point. No good/bad thresholds yet: they need a cited source and a coach.
 - Body line angle (hip/leg sink) and elbow angle during the catch, normalized by limb length.
 - Reference ranges come from cited sources and live in one config file.
 - **Done when:** a coach reviews the output on 10 or more clips and agrees with most of the flags.
 
-## M5: Report
+## M5: Report 🟡 built, needs a reader
+Status (2026-12-01): `python -m swimtrack report <video>` writes `outputs/<name>.report.md` (plain-language summary with timestamps) and `outputs/<name>.report.mp4` (skeleton, live angles, STROKE / BREATH? markers, and a timeline). It states only validated numbers and gives no good/bad verdicts (no cited ranges yet). On v1 it correctly reports no stroke rate. On a SWIM-360 swim rendered as video (P013) it reports 55.1 strokes/min against a true 55.4. Remaining: have a swimmer who isn't a developer read one, and fix what confuses them.
 - One command turns a clip into an annotated video plus a text summary with timestamps.
 - **Done when:** a swimmer who isn't a developer can read the report and understand it.
 

@@ -42,7 +42,7 @@ Videos, model files, and outputs are gitignored. Never commit footage: it shows 
 
 ## Tech stack
 
-- Python 3.14 in `venv/` (mediapipe 0.10.33, opencv 4.13, numpy, matplotlib)
+- Python 3.14 in `venv/` (mediapipe 0.10.33, opencv 4.13, numpy, matplotlib; rtmlib 0.0.16 + onnxruntime for the RTMPose comparison)
 - Model: `pose_landmarker_heavy.task` in the repo root (gitignored)
 - Training later on a GPU (UCSD DSMLP/DataHub or Colab)
 - Hosting later (Hugging Face Spaces or Vercel)
@@ -51,6 +51,7 @@ Videos, model files, and outputs are gitignored. Never commit footage: it shows 
 
 ```bash
 source venv/bin/activate
+python -m swimtrack report v1.mp4         # full report: outputs/v1.report.md + outputs/v1.report.mp4 (extracts if needed)
 python -m swimtrack run v1.mp4            # extract + render
 python -m swimtrack extract v1.mp4        # video -> outputs/v1.keypoints.npz (slow: ~40 s for v1)
 python -m swimtrack render v1.mp4        # keypoints -> outputs/v1.annotated.mp4 (fast)
@@ -61,21 +62,27 @@ Options: `--rotate 90|180|270` for clips filmed sideways (none of the current cl
 Auto-rotate is **on by default**: each frame is also analysed turned ±90°, so the horizontal swimmer looks upright to MediaPipe. This doubles the extract time (v1 takes about 2 min). `--no-auto-rotate` turns it off. Together with MediaPipe's video tracking, this is the most accurate setup measured: 77% of visible wrists correct on SWIM-360. `--crop` (a tracking crop in single-frame mode) is experimental and scored worse; don't make it the default without re-measuring.
 
 ```bash
+python -m swimtrack.evaluate predict --video --rotate auto --name video_rot_pre_z   # default pipeline on SWIM-360 (~15 min)
 python -m swimtrack.evaluate report outputs/swim360_*.npz   # pose accuracy vs SWIM-360 hand labels
-python -m swimtrack.stroke_eval outputs/swim360_videomode_rot_pre.npz   # stroke rate vs SWIM-360 labels
+python -m swimtrack.stroke_eval outputs/swim360_video_rot_pre_z.npz   # stroke rate vs SWIM-360 labels
+python -m swimtrack.breath_eval outputs/swim360_video_rot_pre_z.npz   # breathing (camera-side breaths only)
+python -m swimtrack.angle_eval outputs/swim360_video_rot_pre_z.npz    # body-position angle accuracy
 ```
 
 ## Code layout
 
-- `swimtrack/extract.py` runs MediaPipe and returns raw keypoints. It never fills gaps.
+- `swimtrack/report.py` is M5: `analyze` (clean -> stroke rate -> breathing -> per-stretch angles), `summary` (markdown), `render_report` (annotated video). It states only validated numbers and gives no good/bad verdicts.
+- `swimtrack/extract.py` runs MediaPipe and returns raw keypoints. It never fills gaps. `track_frames` is the shared VIDEO-mode loop, also used for SWIM-360 (`evaluate predict --video`).
 - `swimtrack/keypoints.py` defines the `.npz` format (see its docstring) and the landmark indices.
 - `swimtrack/geometry.py` computes joint and body-line angles. It returns `None` when an input is missing.
-- `swimtrack/render.py` draws the overlay. It draws low-confidence joints dim and never uses them for metrics.
+- `swimtrack/render.py` draws the skeleton overlay. It draws low-confidence joints dim and never uses them for metrics, and it doesn't colour angles good/bad.
 - `swimtrack/video.py` holds the rotation and preprocessing shared by extract and render.
 - `swimtrack/quality.py` and `swimtrack/sheet.py` power the `quality` and `sheet` commands: label-free pose quality stats and contact sheets.
-- `swimtrack/stroke.py` is M2. `cycle_rate` (near-arm rhythm) is the validated stroke rate; `detect` finds individual pulls, but those are unreliable on MediaPipe keypoints. `swimtrack/stroke_eval.py` validates both on SWIM-360 (`docs/m2_stroke_rate.md`).
+- `swimtrack/stroke.py` is M2. `cycle_rate` (near-arm rhythm; near arm chosen by shoulder depth in `near_side`) is the validated stroke rate; `detect` finds individual pulls, but those are unreliable on MediaPipe keypoints. `swimtrack/stroke_eval.py` validates both on SWIM-360 (`docs/m2_stroke_rate.md`).
+- `swimtrack/breath.py` is M3 (breathing pattern and events from nose height; no side yet), checked by `breath_eval.py`. `swimtrack/angle_eval.py` measures M4 angle accuracy.
 - `swimtrack/clean.py` (`python -m swimtrack clean <keypoints>`) drops impossible frames and joints: torso size jumps, over-long limbs, one-frame glitches. Run it before computing metrics.
 - `swimtrack/swim360.py` loads the SWIM-360 dataset. `swimtrack/evaluate.py` scores pose accuracy against its labels.
+- `swimtrack/rtm.py` runs RTMPose-m (rtmlib, ONNX models in `~/.cache/rtmlib`) on SWIM-360 for comparison. It scored below the MediaPipe default on every check (`docs/m1_pose_quality.md`).
 - `swimtrack/pose.py` is the experimental tracking crop (`extract --crop`).
 - `pose.py` is the original prototype, superseded by `swimtrack/`. It's kept for reference only.
 

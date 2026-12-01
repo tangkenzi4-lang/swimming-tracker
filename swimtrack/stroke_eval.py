@@ -38,12 +38,14 @@ STEP = 10  # source frames between labeled frames
 MIN_CONF = 0.25  # stroke.cycle_rate default
 
 
-def to_keypoints(arr: np.ndarray, fps: float, labels: bool) -> Keypoints:
+def to_keypoints(arr: np.ndarray, fps: float, labels: bool, z: np.ndarray | None = None) -> Keypoints:
     """(T, 17, 3) COCO array -> Keypoints with MediaPipe indices.
 
     labels: third column is the COCO flag (0 missing, 1 occluded, 2 visible);
     occluded labels are still human estimates of position, so they count.
     Otherwise it is MediaPipe visibility, NaN rows = no detection.
+    z: optional (T, 17) MediaPipe depth (files from `evaluate predict --video`);
+    without it, stroke.near_side falls back to wrist visibility.
     """
     T = len(arr)
     lm = np.full((T, 33, 4), np.nan)
@@ -53,6 +55,8 @@ def to_keypoints(arr: np.ndarray, fps: float, labels: bool) -> Keypoints:
         lm[:, m, 3] = (arr[:, c, 2] > 0).astype(float) if labels else np.nan_to_num(arr[:, c, 2])
         if labels:
             lm[arr[:, c, 2] == 0, m, :2] = np.nan
+        if z is not None:
+            lm[:, m, 2] = z[:, c]
     detected = ~np.isnan(arr[:, :, 0]).all(axis=1)
     lm[~detected, :, 3] = 0.0
     return Keypoints(landmarks=lm.astype(np.float32), detected=detected, fps=fps,
@@ -106,13 +110,17 @@ def median_interval(ev: list[int], max_iv: int) -> float | None:
     return float(np.median(iv)) * STEP if len(iv) >= 3 else None
 
 
-def sequences(path: str):
+def sequences(path: str, with_z: bool = False):
+    """Yield ((swimmer, video, phase), gt, pred[, z]) per labeled sequence; z is None if not saved."""
     d = np.load(path, allow_pickle=False)
     groups = OrderedDict()
     for i, (swimmer, video, phase, _) in enumerate(d["meta"]):
         groups.setdefault((str(swimmer), str(video), str(phase)), []).append(i)
     for key, idx in groups.items():
-        yield key, d["gt"][idx], d["pred"][idx]
+        if with_z:
+            yield key, d["gt"][idx], d["pred"][idx], (d["z"][idx] if "z" in d.files else None)
+        else:
+            yield key, d["gt"][idx], d["pred"][idx]
 
 
 def evaluate(path: str, src_fps: float = 120.0, tol: int = 2, use_clean: bool = False):
@@ -121,8 +129,8 @@ def evaluate(path: str, src_fps: float = 120.0, tol: int = 2, use_clean: bool = 
     kw = dict(smooth_k=1, max_gap=1)
     max_iv = int(2.5 * fps)
     rows = []
-    for (swimmer, video, phase), gt, pred in sequences(path):
-        kp = to_keypoints(pred, fps, labels=False)
+    for (swimmer, video, phase), gt, pred, z in sequences(path, with_z=True):
+        kp = to_keypoints(pred, fps, labels=False, z=z)
         if use_clean:
             bad_frame, bad_joint, _ = flags(kp.landmarks, kp.detected, continuous=False)
             kp.landmarks[..., 3] = np.where(bad_joint, 0.0, kp.landmarks[..., 3])

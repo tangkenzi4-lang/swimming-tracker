@@ -85,18 +85,47 @@ def extract(
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
+    def frames():
+        try:
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    return
+                yield rotate(frame, rotate_deg)
+        finally:
+            cap.release()
+
+    lms, detected, (width, height) = track_frames(frames(), fps, model_path, preprocess, auto_rotate,
+                                                  progress_every, total)
+    return Keypoints(
+        landmarks=lms,
+        detected=detected,
+        fps=float(fps),
+        width=width,
+        height=height,
+        rotate=rotate_deg,
+        preprocess=preprocess,
+        source=video_path,
+        model=model_path,
+        auto_rotate=auto_rotate,
+    )
+
+
+def track_frames(frames, fps: float, model_path: str, preprocess: bool = True, auto_rotate: bool = True,
+                 progress_every: int = 300, total: int | None = None):
+    """MediaPipe VIDEO mode over an iterable of BGR frames (consecutive, `fps` apart).
+
+    Returns (landmarks (T, 33, 4) float32, detected (T,), (width, height)).
+    Shared by `extract` (video files) and `evaluate predict --video` (SWIM-360
+    image sequences), so both measure the same pipeline.
+    """
     turns = [90, 270] if auto_rotate else [0]
     landmarkers = [_landmarker(model_path) for _ in turns]
 
     rows, detected, chosen = [], [], []
     width = height = 0
     try:
-        i = 0
-        while True:
-            ok, frame = cap.read()
-            if not ok:
-                break
-            frame = rotate(frame, rotate_deg)
+        for i, frame in enumerate(frames):
             height, width = frame.shape[:2]
             model_in = preprocess_underwater(frame) if preprocess else frame
             ts = int(i * 1000 / fps)
@@ -114,34 +143,17 @@ def extract(
                 if best is None or pts[:, 3].mean() > best[:, 3].mean():
                     best, best_turn = pts, turn
 
-            if best is not None:
-                rows.append(best)
-                detected.append(True)
-            else:
-                rows.append(np.full((33, 4), np.nan))
-                detected.append(False)
+            rows.append(best if best is not None else np.full((33, 4), np.nan))
+            detected.append(best is not None)
             chosen.append(best_turn)
-            i += 1
-            if progress_every and i % progress_every == 0:
-                print(f"  frame {i}/{total}")
+            if progress_every and (i + 1) % progress_every == 0:
+                print(f"  frame {i + 1}/{total or '?'}")
     finally:
-        cap.release()
         for lm in landmarkers:
             lm.close()
 
     if auto_rotate:
         c = np.array(chosen)
         print(f"  auto-rotate picked 90°: {(c == 90).sum()}, 270°: {(c == 270).sum()}, none found: {(c == -1).sum()}")
-
-    return Keypoints(
-        landmarks=np.asarray(rows, dtype=np.float32).reshape(-1, 33, 4),
-        detected=np.asarray(detected, dtype=bool),
-        fps=float(fps),
-        width=width,
-        height=height,
-        rotate=rotate_deg,
-        preprocess=preprocess,
-        source=video_path,
-        model=model_path,
-        auto_rotate=auto_rotate,
-    )
+    lms = np.asarray(rows, dtype=np.float32).reshape(-1, 33, 4)
+    return lms, np.asarray(detected, dtype=bool), (width, height)
