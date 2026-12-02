@@ -67,6 +67,7 @@ python -m swimtrack.evaluate report outputs/swim360_*.npz   # pose accuracy vs S
 python -m swimtrack.stroke_eval outputs/swim360_video_rot_pre_z.npz   # stroke rate vs SWIM-360 labels
 python -m swimtrack.breath_eval outputs/swim360_video_rot_pre_z.npz   # breathing (camera-side breaths only)
 python -m swimtrack.angle_eval outputs/swim360_video_rot_pre_z.npz    # body-position angle accuracy
+python -m swimtrack.horizon_eval outputs/swim360_video_rot_pre_z.npz  # camera-tilt correction check (~12 min)
 ```
 
 ## Code layout
@@ -74,6 +75,7 @@ python -m swimtrack.angle_eval outputs/swim360_video_rot_pre_z.npz    # body-pos
 - `swimtrack/report.py` is M5: `analyze` (clean -> stroke rate -> breathing -> per-stretch angles), `summary` (markdown), `render_report` (annotated video). It states only validated numbers and gives no good/bad verdicts.
 - `swimtrack/extract.py` runs MediaPipe and returns raw keypoints. It never fills gaps. `track_frames` is the shared VIDEO-mode loop, also used for SWIM-360 (`evaluate predict --video`).
 - `swimtrack/keypoints.py` defines the `.npz` format (see its docstring) and the landmark indices.
+- `swimtrack/horizon.py` finds the local horizontal at the swimmer from the pool's lines (vanishing point of lane ropes and floor lines), so the trunk angle isn't skewed by camera tilt. `report` uses it (cached in `outputs/<name>.horizon.npz`; `--no-tilt-correction` turns it off); `horizon.incline` is the signed trunk angle (positive = hips lower). Checked by `horizon_eval.py`.
 - `swimtrack/geometry.py` computes joint and body-line angles. It returns `None` when an input is missing.
 - `swimtrack/render.py` draws the skeleton overlay. It draws low-confidence joints dim and never uses them for metrics, and it doesn't colour angles good/bad.
 - `swimtrack/video.py` holds the rotation and preprocessing shared by extract and render.

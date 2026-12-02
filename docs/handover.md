@@ -4,16 +4,17 @@ Written when the previous Claude session got too long. Read this, `CLAUDE.md` an
 
 ## State of the repo
 
-- Branch `main`, no remote. Last commit `73b79cb` (clean filter + M2 validation).
-- **Uncommitted, all working and documented:**
-  - M3 breathing: `swimtrack/breath.py`, `swimtrack/breath_eval.py`, `docs/m3_breathing.md`.
-  - M4 angle accuracy: `swimtrack/angle_eval.py`, `docs/m4_angles.md`.
-  - RTMPose comparison: `swimtrack/rtm.py` and a section in `docs/m1_pose_quality.md`. It's worse than the MediaPipe default on every check.
-  - M5 report: `swimtrack/report.py`, the `report` command in `swimtrack/__main__.py`, and neutral colours in `render.py`.
-  - Near arm by shoulder depth: `stroke.near_side`. Updated in `docs/m2_stroke_rate.md`.
-  - The extract loop is factored into `extract.track_frames`, and `evaluate predict --video` now runs the same code on SWIM-360.
-  - Doc updates to `CLAUDE.md`, `MILESTONES.md` and `docs/data_sources.md`.
-- **Pending decision (the user's): whether to commit all of the above.** Commit only when the user asks.
+- Branch `main`, no remote. Commits from the second session (2026-12-01):
+  - `9fb52c5`: M3 breathing, M4 angle accuracy, M5 report, RTMPose comparison, near arm by shoulder depth, shared `extract.track_frames`.
+  - `881dfe5`: catch-elbow re-check. Arm choice is **not** the bottleneck: the physically correct arm gives 8.5° median vs 9.1° by visibility. The old 4.9° "oracle" was an artifact. `angle_eval` now scores against the camera-side arm. See `docs/m4_angles.md`.
+  - `c4c5e3e`: `config/reference_ranges.toml` + `docs/reference_ranges.md`. Trunk incline has 2 cited sources (about 10° competitive, about 15–16° non-expert); descriptive only, not used by the report.
+- Third session (2026-12-01), committed on the user's request as "Add camera-tilt correction for trunk angle and forearm pitch check":
+  - camera-tilt correction: `swimtrack/horizon.py`, `horizon_eval.py`, changes to `report.py` and `__main__.py`;
+  - forearm pitch check: `angle_eval.py --forearm`;
+  - reading notes in `docs/reference_ranges.md`: the body-roll review (Psycharakis & Sanders 2010), plus the Vanderbilt and CT Yeh articles (checked, not used);
+  - doc updates in `CLAUDE.md`, `MILESTONES.md`, `docs/m4_angles.md` and this handover.
+- Still to get: the Payton, Baltzopoulos & Bartlett 2002 full text (the user is finding it; also Payton 1999, J Sports Sci 17:689–696), for hip-bend and catch-elbow reference values.
+- M3 breathing re-run on the current predictions: 25/31 camera-side breaths found (81%), pattern 4/5.
 
 ## Milestones
 
@@ -27,7 +28,7 @@ Written when the previous Claude session got too long. Read this, `CLAUDE.md` an
 
 ## Decisions made
 
-- **By the user:** downloads need per-file approval (RTMPose models were approved and fetched). Commit only on request. Never commit footage.
+- **By the user:** commit each step only on request. Downloads need per-file approval (RTMPose models were approved and fetched). Commit only on request. Never commit footage.
 - **By Claude, recorded in the docs:**
   - SWIM-360 is assumed to be 120 fps.
   - The stroke-rate confidence floor is 0.25 (provisional).
@@ -48,13 +49,15 @@ No background jobs.
 
 ## Next steps
 
-1. Commit the uncommitted work, if the user says so.
+1. (Done) The M3–M5 work, elbow re-check and reference ranges are committed.
 2. **Blocked on the user:**
    - Side-on underwater freestyle footage: 10 s or more per pass, 1080p, 60 fps if possible, with consent.
    - Hand counts of strokes and breaths on those clips.
    - A non-developer to read a report (M5 "done when").
    - A coach.
+   - One clip filmed with the camera levelled (spirit level or phone level app), to measure the tilt correction's absolute accuracy.
 3. **Claude can do now:**
    - Cited reference ranges: started 2026-12-01 in `config/reference_ranges.toml` + `docs/reference_ranges.md`. Trunk incline has 2 sources; hip bend and catch elbow have none verified (Payton 2002 full text needed).
    - ~~Fix the elbow arm choice~~ Done 2026-12-01: arm choice is not the bottleneck (correct arm only gains ~0.6°).
-   - Calibrate the body angle against the water surface or lane line.
+   - Forearm pitch (early vertical forearm), 2026-12-01, committed: `angle_eval --forearm`. Late-catch per-swim median within ~4° on most SWIM-360 swims, 22° off on one; chosen on the same data. Not in `report`. See `docs/m4_angles.md`.
+   - ~~Calibrate the body angle against the water surface or lane line~~ Done 2026-12-01 (third session, committed): `swimtrack/horizon.py` + `horizon_eval.py`, wired into `report`; see `docs/m4_angles.md`. Next for it: compare the per-pass median trunk angle with the cited values only at the papers' instants (end of insweep / hand entry), not over all frames.

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from . import breath, stroke
+from . import breath, horizon, stroke
 from .clean import clean
 from .keypoints import Keypoints
 from .video import open_writer, rotate
@@ -37,10 +37,12 @@ def _ang(a, b, c):
     return np.degrees(np.arccos(np.clip(cos, -1, 1)))
 
 
-def angles(kp: Keypoints, min_vis: float = 0.5) -> dict[str, np.ndarray]:
+def angles(kp: Keypoints, min_vis: float = 0.5, tilt: np.ndarray | None = None) -> dict[str, np.ndarray]:
     """Per-frame angles (NaN where a joint isn't trusted).
 
-    body:  shoulder-hip line vs image horizontal, degrees (0 = flat)
+    body:  signed trunk incline, shoulder-hip line vs the local horizontal from
+           `horizon` (`tilt`, degrees per frame), or vs the image horizontal if
+           tilt is None. Positive = hips lower than shoulders, 0 = level.
     hip:   hip bend = 180 - shoulder-hip-ankle on the near side (0 = straight line)
     elbow: shoulder-elbow-wrist on the near arm (180 = straight)
     fwd:   near wrist ahead of the shoulders, torso lengths (catch ~ 0.1-0.9)
@@ -54,7 +56,7 @@ def angles(kp: Keypoints, min_vis: float = 0.5) -> dict[str, np.ndarray]:
 
     sh, hip = lm[:, [SH, SH + 1], :2].mean(1), lm[:, [HIP, HIP + 1], :2].mean(1)
     d = sh - hip
-    body = np.degrees(np.arctan2(np.abs(d[:, 1]), np.abs(d[:, 0])))
+    body = horizon.incline(sh, hip, 0.0 if tilt is None else tilt)
     body[~(ok(np.array([[SH, SH + 1, HIP, HIP + 1]])).all(1) & kp.detected)] = np.nan
 
     leg = (v[:, [HIP + 1, KN + 1, AN + 1]].sum(1) > v[:, [HIP, KN, AN]].sum(1)).astype(int)
@@ -97,6 +99,7 @@ class Analysis:
     breaths: list[int]
     clean_stats: dict
     frame_angles: dict = field(default_factory=dict)
+    tilt: np.ndarray | None = None   # local horizontal per frame (deg), None = image horizontal used
 
 
 def _med(x):
@@ -104,17 +107,20 @@ def _med(x):
     return float(np.median(x)) if len(x) >= 5 else None
 
 
-def analyze(raw: Keypoints) -> Analysis:
+def analyze(raw: Keypoints, tilt: np.ndarray | None = None) -> Analysis:
+    """tilt: per-frame local horizontal from `horizon.estimate_video` (all-NaN or None = not available)."""
     kp, stats = clean(raw)
     fps = kp.fps
     segs = stroke.detect(kp)
     rate, conf = stroke.cycle_rate(segs, fps)
-    A = angles(kp)
+    if tilt is not None and not np.isfinite(tilt).any():
+        tilt = None
+    A = angles(kp, tilt=tilt)
     swimming = np.zeros(len(kp.detected), bool)
     passes = []
     for s in segs:
         idx = np.arange(s.start, s.end + 1)
-        horiz = idx[np.nan_to_num(A["body"][idx], nan=90) <= MAX_BODY_ANGLE]
+        horiz = idx[np.abs(np.nan_to_num(A["body"][idx], nan=90)) <= MAX_BODY_ANGLE]
         if len(horiz) < MIN_PASS_S * fps:
             continue
         swimming[horiz] = True
@@ -129,7 +135,7 @@ def analyze(raw: Keypoints) -> Analysis:
         sig[~swimming] = np.nan
         every, _ = breath.pattern(kp, iv, signal=sig)
         breaths = breath.events(kp, iv, signal=sig)
-    return Analysis(kp, passes, rate, conf, every, breaths, stats, A)
+    return Analysis(kp, passes, rate, conf, every, breaths, stats, A, tilt)
 
 
 def summary(a: Analysis, name: str) -> str:
@@ -171,8 +177,12 @@ def summary(a: Analysis, name: str) -> str:
                  f"{f(p.body)} | {f(p.hip)} | {f(p.catch_elbow)} |")
     L += ["",
           "How to read these (medians over each stretch):",
-          "- **Body angle:** tilt of the shoulder-to-hip line. 0° is flat. It's measured against the video frame, "
-          "so a tilted camera shifts it. Test accuracy: about 3°.",
+          "- **Body angle:** tilt of the shoulder-to-hip line. 0° is level; positive means the hips are lower than "
+          "the shoulders. " + (
+              "It's measured against the pool's own lines (lane ropes, floor lines), so a tilted camera doesn't shift it "
+              f"(camera tilt found: median {np.median(a.tilt):+.1f}°). " if a.tilt is not None else
+              "**No pool lines were found, so it's measured against the video frame**: a tilted camera shifts it. ")
+          + "Test accuracy: about 3°.",
           "- **Hip bend:** how far the legs drop below the line of the upper body. 0° is a straight line from "
           "shoulders to ankles. Test accuracy: about 5°.",
           "- **Elbow at catch:** elbow angle on the camera-side arm while the hand is in front of the shoulder. "
@@ -210,8 +220,14 @@ def render_report(a: Analysis, video_path: str, out_path: str, min_vis: float = 
         if not ok:
             break
         frame = rotate(frame, kp.rotate)
-        draw(frame, kp, i, min_vis, panel=False)
         h, w = frame.shape[:2]
+        if a.tilt is not None and in_pass[i] and np.isfinite(a.tilt[i]) and kp.detected[i]:
+            # the horizontal the body angle is measured against, through the body centre
+            c = kp.landmarks[i, [SH, SH + 1, HIP, HIP + 1], :2].mean(0)
+            if np.isfinite(c).all():
+                u = np.array([np.cos(np.radians(a.tilt[i])), np.sin(np.radians(a.tilt[i]))]) * 0.3 * w
+                cv2.line(frame, tuple((c - u).astype(int)), tuple((c + u).astype(int)), (200, 200, 255), 1, cv2.LINE_AA)
+        draw(frame, kp, i, min_vis, panel=False)
         s = max(1.0, w / 1280)   # text scale: normal size at <=1280 px wide, larger above
         lines = [f"{fmt_t(i, fps)}",
                  f"Stroke rate: {a.rate:.0f}/min" if a.rate else "Stroke rate: not enough data"]

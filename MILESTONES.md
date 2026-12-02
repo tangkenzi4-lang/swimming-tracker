@@ -41,6 +41,7 @@ Status (2026-11-06, [report](docs/m3_breathing.md)): `swimtrack/breath.py` uses 
 
 ## M4: Body-position cues 🟡 angle accuracy measured
 Status (2026-11-06, [report](docs/m4_angles.md)): against SWIM-360 labels, the trunk angle is within 3° (median) and hip bend within 5°. The catch elbow is within about 9°. Update (2026-12-01): an earlier estimate said picking the right arm would cut that to 5°. That was an evaluation artifact (the reference arm flipped, and the oracle took the better of two guesses). Picking the physically correct arm gives only 8.5°, so the limit is joint placement during the catch, not arm choice. No good/bad thresholds yet: they need a cited source and a coach.
+Update (2026-12-01): the trunk angle is now signed (positive = hips lower) and measured against the local horizontal found from the pool's lines (`swimtrack/horizon.py`), so camera tilt no longer shifts it. On SWIM-360, a rotation test recovers known tilts with no bias (about 0.6° typical error per frame). The cameras were tilted by up to ±3.8°; v1's moving camera by up to about 10°. Absolute accuracy against a levelled camera isn't measured yet.
 - Body line angle (hip/leg sink) and elbow angle during the catch, normalized by limb length.
 - Reference ranges come from cited sources and live in one config file.
 - **Done when:** a coach reviews the output on 10 or more clips and agrees with most of the flags.

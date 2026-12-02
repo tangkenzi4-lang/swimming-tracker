@@ -67,6 +67,25 @@ def cmd_clean(a) -> None:
     print(f"Saved {out}")
 
 
+def _tilt(video: str, kp: Keypoints, kp_path: str):
+    """Per-frame local horizontal (horizon.estimate_video), cached next to the keypoints."""
+    import numpy as np
+    from .horizon import estimate_video
+    path = Path(kp_path).with_name(Path(kp_path).name.replace(".keypoints.npz", "") + ".horizon.npz")
+    if path.exists() and path.stat().st_mtime >= Path(kp_path).stat().st_mtime:
+        h = dict(np.load(path))
+        if len(h["tilt"]) == len(kp.detected):
+            print(f"Using camera-tilt estimate {path}")
+            return h["tilt"]
+    print("Estimating camera tilt from the pool's lines...")
+    h = estimate_video(video, kp)
+    np.savez(path, **h)
+    usable = np.isfinite(h["raw"]).mean() if len(h["raw"]) else 0
+    print(f"Saved {path} (frames with a line fit: {usable:.0%}; "
+          + (f"median tilt {np.nanmedian(h['tilt']):+.1f}°)" if np.isfinite(h["tilt"]).any() else "no usable lines)"))
+    return h["tilt"]
+
+
 def cmd_report(a) -> None:
     from .report import analyze, render_report, summary
     kp_path = a.keypoints or _default(a.video, "keypoints.npz")
@@ -80,7 +99,8 @@ def cmd_report(a) -> None:
         a.rotate, a.no_preprocess, a.no_auto_rotate, a.crop = 0, False, False, False
         a.keypoints = kp_path
         kp = cmd_extract(a)
-    an = analyze(kp)
+    tilt = None if a.no_tilt_correction else _tilt(a.video, kp, kp_path)
+    an = analyze(kp, tilt)
     md = a.output or _default(a.video, "report.md")
     Path(md).write_text(summary(an, Path(a.video).name))
     print(Path(md).read_text())
@@ -108,6 +128,8 @@ def main() -> None:
     rp.add_argument("--model", default=DEFAULT_MODEL)
     rp.add_argument("--output", help="summary path (default outputs/<name>.report.md; video goes next to it)")
     rp.add_argument("--no-video", action="store_true")
+    rp.add_argument("--no-tilt-correction", action="store_true",
+                    help="measure the body angle against the video frame instead of the pool's lines")
     cl = sub.add_parser("clean", help="drop physically impossible frames/joints from a keypoints file")
     cl.add_argument("keypoints")
     cl.add_argument("--output", help="default: <name>.clean.keypoints.npz")
