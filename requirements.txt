@@ -1,0 +1,7 @@
+mediapipe==0.10.33
+opencv-contrib-python==4.13.0.92
+numpy==2.4.4
+matplotlib==3.10.8
+# optional, for the RTMPose comparison (swimtrack/rtm.py)
+rtmlib==0.0.16
+onnxruntime==1.31.1
