@@ -4,7 +4,7 @@ Written when the previous Claude session got too long. Read this, `CLAUDE.md` an
 
 ## State of the repo
 
-- Branch `main`, no remote. Commits from the second session (2026-12-01):
+- Branch `main`, pushed to the private GitHub repo `tangkenzi4-lang/swimming-tracker` (remote `origin`, SSH) on 2026-12-01. Commits from the second session (2026-12-01):
   - `9fb52c5`: M3 breathing, M4 angle accuracy, M5 report, RTMPose comparison, near arm by shoulder depth, shared `extract.track_frames`.
   - `881dfe5`: catch-elbow re-check. Arm choice is **not** the bottleneck: the physically correct arm gives 8.5° median vs 9.1° by visibility. The old 4.9° "oracle" was an artifact. `angle_eval` now scores against the camera-side arm. See `docs/m4_angles.md`.
   - `c4c5e3e`: `config/reference_ranges.toml` + `docs/reference_ranges.md`. Trunk incline has 2 cited sources (about 10° competitive, about 15–16° non-expert); descriptive only, not used by the report.
